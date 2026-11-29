@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QWOP GP Trainer</title>
+<style>
+  :root {
+    --bg: #f4f3ef; --panel: #ffffff; --ink: #1d1d1b; --muted: #6f6d66; --line: #e3e1da;
+    --accent: #d9480f; --best: #d9480f; --mean: #5c7cfa; --dist: #2b8a3e;
+    --stop: #c92a2a; --stop-ink: #fff; --ok: #2b8a3e;
+    --pos: #e8590c; --neg: #1c7ed6; --body: #3b3a36; --torso: #c92a2a; --grow: #2f9e44;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141413; --panel: #1e1e1c; --ink: #ecebe6; --muted: #9a988f; --line: #2f2e2a;
+      --accent: #ff8a4c; --best: #ff8a4c; --mean: #8ea2ff; --dist: #69db7c;
+      --stop: #e03131; --ok: #69db7c;
+      --pos: #ff922b; --neg: #4dabf7; --body: #d6d4cc; --torso: #ff6b6b; --grow: #51cf66;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 20px 16px 40px; }
+  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: -.01em; }
+  h1 span { color: var(--accent); }
+  .pill { font-size: 12px; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line);
+          color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+  .pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .pill.live i { background: var(--ok); animation: pulse 1.4s infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  .spacer { flex: 1; }
+  button { font: inherit; font-weight: 600; border-radius: 8px; padding: 10px 18px; cursor: pointer;
+           border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+  button:hover:not(:disabled) { border-color: var(--muted); }
+  button:disabled { opacity: .45; cursor: default; }
+  #stop { background: var(--stop); color: var(--stop-ink); border-color: var(--stop); min-width: 170px; }
+  #stop:hover:not(:disabled) { filter: brightness(1.1); }
+  .grid { display: grid; gap: 14px; }
+  .kpis { grid-template-columns: repeat(6, 1fr); margin-bottom: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+  .kpi .label { color: var(--muted); font-size: 12px; }
+  .kpi .value { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .kpi .value small { font-size: 13px; color: var(--muted); font-weight: 500; }
+  .main { grid-template-columns: 1.6fr 1fr; }
+  h2 { font-size: 13px; margin: 0 0 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+  canvas { width: 100%; height: 300px; display: block; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; flex-wrap: wrap; }
+  .legend b { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+  code, .mono { font-family: var(--mono); font-size: 12px; }
+  .prog { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+          word-break: break-all; max-height: 130px; overflow: auto; margin: 4px 0 10px; }
+  .keys { font-weight: 700; color: var(--accent); font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 5px 6px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  .log { font-family: var(--mono); font-size: 12px; max-height: 240px; overflow: auto; white-space: pre-wrap; color: var(--muted); }
+  .log .hi { color: var(--accent); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+  .stats div { font-size: 12px; color: var(--muted); }
+  .stats b { display: block; color: var(--ink); font-size: 15px; }
+  .row2 { grid-template-columns: 1fr 1.6fr; margin-top: 14px; }
+  .brain-card { margin-top: 14px; }
+  .brain-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  .brain-label { color: var(--muted); }
+  button.sm, select.sm { padding: 6px 12px; font-size: 13px; font-weight: 500; border-radius: 7px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-family: inherit; }
+  .brain-grid { display: grid; grid-template-columns: 1fr 1.5fr; gap: 14px; }
+  #runner { height: 300px; border-radius: 8px; background: var(--bg); }
+  #net { height: 340px; cursor: crosshair; }
+  .net-wrap { position: relative; }
+  .tip { position: absolute; z-index: 5; pointer-events: none; max-width: 270px;
+         background: var(--ink); color: var(--panel); border-radius: 8px; padding: 8px 10px;
+         font-size: 12px; line-height: 1.4; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+  .tip b { display: block; font-size: 13px; margin-bottom: 2px; }
+  .tip .v { font-family: var(--mono); opacity: .8; margin-top: 4px; }
+  .keyrow { display: flex; gap: 6px; margin-top: 8px; align-items: center; }
+  .key { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 7px;
+         border: 1px solid var(--line); font-weight: 700; color: var(--muted); background: var(--bg);
+         transition: background .05s; }
+  .key.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  @media (max-width: 900px) {
+    .kpis { grid-template-columns: repeat(3, 1fr); }
+    .main, .row2, .brain-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 520px) { .kpis { grid-template-columns: repeat(2, 1fr); } #stop { width: 100%; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>QWOP <span id="model-tag">GP</span> Trainer</h1>
+    <span class="pill" id="status"><i></i><span>connecting…</span></span>
+    <div class="spacer"></div>
+    <button id="watch" title="Open a visible browser window that plays the real game with the best program">Watch best run</button>
+    <button id="stop">Stop training</button>
+  </header>
+
+  <section class="grid kpis">
+    <div class="card kpi"><div class="label">Generation</div><div class="value" id="k-gen">–</div></div>
+    <div class="card kpi"><div class="label">Best distance</div><div class="value" id="k-dist">–</div></div>
+    <div class="card kpi"><div class="label">Best fitness</div><div class="value" id="k-fit">–</div></div>
+    <div class="card kpi"><div class="label">Programs evaluated</div><div class="value" id="k-evals">–</div></div>
+    <div class="card kpi"><div class="label">Throughput</div><div class="value" id="k-eps">–</div></div>
+    <div class="card kpi"><div class="label">Running for</div><div class="value" id="k-up">–</div></div>
+  </section>
+
+  <section class="grid main">
+    <div class="card">
+      <h2>Fitness per generation</h2>
+      <canvas id="chart"></canvas>
+      <div class="legend">
+        <span><b style="background:var(--best)"></b>best</span>
+        <span><b style="background:var(--mean)"></b>population mean</span>
+        <span><b style="background:var(--dist)"></b>furthest distance (m)</span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Best program so far</h2>
+      <div id="best-empty" class="mono" style="color:var(--muted)">waiting for first generation…</div>
+      <div id="best" hidden>
+        <div class="stats">
+          <div>distance<b id="b-dist"></b></div>
+          <div>game time<b id="b-time"></b></div>
+          <div>outcome<b id="b-out"></b></div>
+          <div>found in gen<b id="b-gen"></b></div>
+          <div>avg speed<b id="b-speed"></b></div>
+          <div>nodes<b id="b-size"></b></div>
+        </div>
+        <div id="b-gp">
+          <div class="keys">Q / W  (thighs &amp; arms) — Q if &gt; +<span class="thr"></span>, W if &lt; −<span class="thr"></span></div>
+          <div class="prog mono" id="b-qw"></div>
+          <div class="keys">O / P  (calves) — O if &gt; +<span class="thr"></span>, P if &lt; −<span class="thr"></span></div>
+          <div class="prog mono" id="b-op"></div>
+        </div>
+        <div id="b-nn" hidden>
+          <div class="keys">Neural network</div>
+          <div class="prog mono" id="b-arch"></div>
+          <div class="mono" style="color:var(--muted)">output 1 → Q (&gt; +<span class="thr"></span>) / W (&lt; −<span class="thr"></span>)<br>
+            output 2 → O (&gt; +<span class="thr"></span>) / P (&lt; −<span class="thr"></span>)</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card brain-card">
+    <div class="brain-head">
+      <h2 style="margin:0">Brain view</h2>
+      <span class="mono brain-label" id="brain-label">waiting for the first recording…</span>
+      <div class="spacer"></div>
+      <button class="sm" id="brain-random">New random brain</button>
+      <button class="sm" id="brain-best">Best brain</button>
+      <button class="sm" id="brain-play">Pause</button>
+      <select id="brain-speed" class="sm">
+        <option value="0.25">¼×</option><option value="0.5">½×</option>
+        <option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option>
+      </select>
+    </div>
+    <div class="brain-grid">
+      <div>
+        <canvas id="runner"></canvas>
+        <div class="keyrow">
+          <span class="key" data-k="Q">Q</span><span class="key" data-k="W">W</span>
+          <span class="key" data-k="O">O</span><span class="key" data-k="P">P</span>
+          <span class="mono" id="brain-time" style="margin-left:auto;color:var(--muted)"></span>
+        </div>
+      </div>
+      <div class="net-wrap">
+        <canvas id="net"></canvas>
+        <div id="net-tip" class="tip" hidden></div>
+        <div class="legend">
+          <span><b style="background:var(--pos)"></b>positive activation / signal</span>
+          <span><b style="background:var(--neg)"></b>negative</span>
+          <span>line brightness = |weight × input| flowing through that connection</span>
+          <span><b style="background:var(--grow)"></b>neuron added when learning stalled</span>
+          <span>hover a neuron for details</span>
+        </div>
+      </div>
+    </div>
+    <input type="range" id="brain-scrub" min="0" max="0" value="0" style="width:100%;margin-top:8px">
+  </section>
+
+  <section class="grid row2">
+    <div class="card">
+      <h2 id="panel-title">Islands</h2>
+      <table><thead id="panel-head"></thead><tbody id="panel-body"></tbody></table>
+    </div>
+    <div class="card">
+      <h2>Log</h2>
+      <div class="log" id="log"></div>
+    </div>
+  </section>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+let last = null;
+
+function fmtDur(s) {
+  s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60;
+  return h ? `${h}h ${m}m` : m ? `${m}m ${ss}s` : `${ss}s`;
+}
+function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+
+function drawChart(hist) {
+  const c = $("chart"), dpr = window.devicePixelRatio || 1;
+  const W = c.clientWidth, H = c.clientHeight;
+  c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  const padL = 44, padR = 10, padT = 10, padB = 24;
+  g.font = "11px system-ui"; g.fillStyle = css("--muted"); g.strokeStyle = css("--line");
+  if (!hist.length) { g.fillText("no data yet", padL, H / 2); return; }
+  const series = [["best_dist", "--dist"], ["mean", "--mean"], ["best", "--best"]];  // best drawn on top
+  let lo = Infinity, hi = -Infinity;
+  for (const r of hist) for (const [k] of series) { lo = Math.min(lo, r[k]); hi = Math.max(hi, r[k]); }
+  lo = Math.min(lo, 0); if (hi - lo < 1) hi = lo + 1;
+  const pad = (hi - lo) * 0.06; hi += pad;
+  const g0 = hist[0].gen, g1 = Math.max(hist[hist.length - 1].gen, g0 + 1);
+  const X = v => padL + (v - g0) / (g1 - g0) * (W - padL - padR);
+  const Y = v => padT + (1 - (v - lo) / (hi - lo)) * (H - padT - padB);
+  g.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const v = lo + (hi - lo) * i / 4, y = Y(v);
+    g.beginPath(); g.moveTo(padL, y); g.lineTo(W - padR, y); g.stroke();
+    g.fillText(v.toFixed(Math.abs(hi - lo) < 10 ? 1 : 0), 4, y + 4);
+  }
+  // markers for events such as "+2 neurons" (network growth) or CMA-ES restarts
+  g.save(); g.setLineDash([3, 3]); g.lineWidth = 1;
+  let labelEnd = -Infinity;                       // skip labels that would overlap the previous one
+  for (const ev of (last && last.events) || []) {
+    if (ev.gen < g0 || ev.gen > g1) continue;
+    const x = X(ev.gen), grow = ev.label.startsWith("+");
+    g.strokeStyle = css(grow ? "--dist" : "--muted");
+    g.beginPath(); g.moveTo(x, padT); g.lineTo(x, H - padB); g.stroke();
+    if (x + 3 > labelEnd) {
+      g.fillStyle = css(grow ? "--dist" : "--muted"); g.fillText(ev.label, x + 3, padT + 10);
+      labelEnd = x + 3 + g.measureText(ev.label).width + 6;
+    }
+  }
+  g.restore();
+  g.fillText(`gen ${g0}`, padL, H - 6);
+  const lbl = `gen ${g1}`; g.fillText(lbl, W - padR - g.measureText(lbl).width, H - 6);
+  // thin the series for long runs
+  const step = Math.max(1, Math.floor(hist.length / 800));
+  for (const [k, col] of series) {
+    g.strokeStyle = css(col); g.lineWidth = k === "best" ? 2 : 1.5; g.beginPath();
+    hist.forEach((r, i) => { if (i % step && i !== hist.length - 1) return;
+      const x = X(r.gen), y = Y(r[k]); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.stroke();
+  }
+}
+
+function render(s) {
+  last = s;
+  if (s.config && s.config.model === "nn") { $("model-tag").textContent = "Neural Net"; document.title = "QWOP NN Trainer"; }
+  const live = s.running && !s.stop_requested;
+  const st = $("status"); st.classList.toggle("live", live);
+  st.lastElementChild.textContent = s.running ? s.phase : "stopped";
+  $("stop").disabled = !s.running || s.stop_requested;
+  $("stop").textContent = !s.running ? "Stopped" : s.stop_requested ? "Stopping…" : "Stop training";
+  $("watch").disabled = !s.best;
+  $("k-gen").textContent = s.generation.toLocaleString();
+  $("k-evals").textContent = s.evaluations.toLocaleString();
+  $("k-eps").innerHTML = `${Math.round(s.evals_per_sec)}<small>/s · ${Math.round(s.sim_speedup)}× real time</small>`;
+  $("k-up").textContent = fmtDur(s.uptime);
+  if (s.best) {
+    const r = s.best.result;
+    $("k-dist").innerHTML = `${r.distance.toFixed(1)}<small> m</small>`;
+    $("k-fit").textContent = s.best.fitness.toFixed(2);
+    $("best-empty").hidden = true; $("best").hidden = false;
+    $("b-dist").textContent = r.distance.toFixed(2) + " m";
+    $("b-time").textContent = r.time.toFixed(1) + " s";
+    $("b-out").textContent = r.finished ? "finished 100 m!" : r.fell ? "fell over" : "still standing";
+    $("b-gen").textContent = s.best.generation;
+    $("b-speed").textContent = r.avgSpeed != null ? r.avgSpeed.toFixed(2) + " m/s" : "–";
+    $("b-size").textContent = s.best.pretty.size;
+    const nn = s.best.model === "nn";
+    $("b-gp").hidden = nn; $("b-nn").hidden = !nn;
+    $("b-size").previousSibling.textContent = nn ? "weights" : "nodes";
+    if (nn) $("b-arch").textContent = s.best.pretty.arch;
+    else { $("b-qw").textContent = s.best.pretty.QW; $("b-op").textContent = s.best.pretty.OP; }
+    document.querySelectorAll(".thr").forEach(e => e.textContent = s.best.threshold);
+  }
+  if (s.panel) {
+    $("panel-title").textContent = s.panel.title;
+    $("panel-head").innerHTML = "<tr>" + s.panel.columns.map(c => `<th>${c}</th>`).join("") + "</tr>";
+    $("panel-body").innerHTML = s.panel.rows.map(r => "<tr>" + r.map(c => `<td>${c}</td>`).join("") + "</tr>").join("");
+  }
+  brainOnState(s);
+  const log = $("log"), atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
+  log.innerHTML = s.log.map(l => `<div class="${l.includes("new best") || l.includes("STOP") ? "hi" : ""}">${l.replace(/</g, "&lt;")}</div>`).join("");
+  if (atBottom) log.scrollTop = log.scrollHeight;
+  drawChart(s.history);
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/api/state"); render(await r.json());
+  } catch (e) {
+    $("status").classList.remove("live");
+    $("status").lastElementChild.textContent = "trainer offline";
+    $("stop").disabled = true; $("watch").disabled = true;
+  }
+  setTimeout(poll, 1000);
+}
+$("stop").onclick = async () => {
+  $("stop").disabled = true; $("stop").textContent = "Stopping…";
+  await fetch("/api/stop", { method: "POST" });
+};
+$("watch").onclick = async () => {
+  const r = await fetch("/api/watch", { method: "POST" });
+  if (!r.ok) { const j = await r.json().catch(() => ({})); $("watch").textContent = j.error || "unavailable";
+    setTimeout(() => $("watch").textContent = "Watch best run", 2500); }
+};
+window.addEventListener("resize", () => last && drawChart(last.history));
+
+// ======================= Brain view: replay a recorded episode =======================
+const B = { trace: null, id: 0, frame: 0, playing: true, acc: 0, lastT: 0, hold: 0,
+            pendingId: 0, wantKind: null, fetching: false, nodes: [], hover: null,
+            prevLayers: null, grow: null };
+
+// What each input neuron measures (same order as FEATURE_NAMES in harness.js).
+const FEATURE_INFO = {
+  T:  ["Time", "Seconds since the start of the attempt."],
+  S1: ["Rhythm clock (fast, sine)", "A built-in sine wave that repeats every 0.8 s. Gives the network a beat to step to."],
+  C1: ["Rhythm clock (fast, cosine)", "Same 0.8 s beat as S1, but a quarter-cycle ahead, so together they tell where in the stride cycle we are."],
+  S2: ["Rhythm clock (slow)", "A sine wave that repeats every 1.6 s (half the speed of S1)."],
+  TA: ["Torso lean", "Torso angle compared with the starting posture. Positive = leaning forward, negative = leaning back."],
+  TW: ["Torso rotation speed", "How fast the torso is tipping forward (+) or backward (−)."],
+  VX: ["Forward speed", "Horizontal speed of the torso. Positive = moving towards the finish."],
+  VY: ["Vertical speed", "Up/down speed of the torso. Positive = rising."],
+  TH: ["Torso height", "Height of the torso compared with the start. Negative = sinking / crouching."],
+  HH: ["Head height", "How far the head is above the torso centre. Drops when the runner folds over."],
+  LH: ["Left hip", "Angle of the left thigh relative to the torso (how far the left leg is swung)."],
+  RH: ["Right hip", "Angle of the right thigh relative to the torso."],
+  LK: ["Left knee", "Angle of the left calf relative to the left thigh (how bent the knee is)."],
+  RK: ["Right knee", "Angle of the right calf relative to the right thigh."],
+  LF: ["Left foot height", "Height of the left foot compared with the start. Positive = lifted."],
+  RF: ["Right foot height", "Height of the right foot compared with the start."],
+  DH: ["Leg spread", "Left hip minus right hip: how far apart the legs are scissored."],
+};
+
+function brainOnState(s) {
+  if (!s.brain_id || s.brain_id === B.id) return;
+  B.pendingId = s.brain_id;
+  // switch right away if the user asked for this kind, the network just grew,
+  // nothing is shown yet, or the current replay finished
+  if ((B.wantKind && s.brain_kind === B.wantKind) || s.brain_kind === "grown" || !B.trace || B.hold > 0) loadBrain();
+}
+
+async function loadBrain() {
+  if (B.fetching) return;
+  B.fetching = true;
+  try {
+    const r = await fetch("/api/brain");
+    if (r.ok) {
+      const t = await r.json();
+      // Did the network grow since the last one shown? -> animate the new neurons in.
+      const prev = B.prevLayers, L = t.layers;
+      B.grow = null;
+      if (prev && L && prev.length === L.length && L.some((n, l) => n > prev[l])) {
+        const fresh = new Set();
+        L.forEach((n, l) => { for (let i = prev[l]; i < n; i++) fresh.add(`${l}:${i}`); });
+        B.grow = { start: performance.now(), fresh };
+      }
+      if (L) B.prevLayers = L.slice();
+      B.trace = t; B.id = t.id; B.frame = 0; B.acc = 0; B.hold = 0;
+      if (!B.wantKind || t.kind === B.wantKind) B.wantKind = null;
+      $("brain-scrub").max = t.frames.length - 1;
+      const outcome = t.finished ? "finished 100 m!" : t.fell ? "fell" : "didn't fall";
+      $("brain-label").textContent = `${t.label} — ${t.distance.toFixed(1)} m, ${outcome}`;
+      prepNet(t);
+    }
+  } finally { B.fetching = false; }
+}
+
+function prepNet(t) {
+  // Precompute weight offsets so each frame can show w * activation per connection.
+  B.net = null;
+  if (!t.layers || !t.weights) return;
+  const L = t.layers, offs = []; let o = 0;
+  for (let l = 1; l < L.length; l++) { offs.push(o); o += L[l - 1] * L[l] + L[l]; }
+  B.net = { L, offs, W: t.weights };
+}
+
+function rgba(varName, a) {
+  const c = css(varName), n = parseInt(c.slice(1), 16);
+  return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`;
+}
+function sizeCanvas(c) {
+  const dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  if (c.width !== W * dpr || c.height !== H * dpr) { c.width = W * dpr; c.height = H * dpr; }
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  return [g, W, H];
+}
+
+function drawRunner(t, f) {
+  const [g, W, H] = sizeCanvas($("runner"));
+  const torso = f.body[5]; let cx = 0;
+  for (let i = 0; i < torso.length; i += 2) cx += torso[i] / (torso.length / 2);
+  const scale = (H - 30) / 17, gy = H - 34;                    // ground line on screen
+  const X = x => W / 2 + (x - cx) * scale, Y = y => gy + (y - t.ground) * scale;
+  // track + metre marks (10 world units = 1 m)
+  g.fillStyle = rgba("--accent", 0.12); g.fillRect(0, gy, W, H - gy);
+  g.strokeStyle = css("--muted"); g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(0, gy); g.lineTo(W, gy); g.stroke();
+  g.font = "11px system-ui"; g.fillStyle = css("--muted");
+  const span = W / scale / 2;
+  for (let m = Math.floor((cx - span) / 10); m <= Math.ceil((cx + span) / 10); m++) {
+    const x = X(m * 10); g.beginPath(); g.moveTo(x, gy); g.lineTo(x, gy + 7); g.stroke();
+    g.fillText(`${m}m`, x + 3, gy + 17);
+  }
+  f.body.forEach((p, k) => {
+    g.beginPath();
+    for (let i = 0; i < p.length; i += 2) i ? g.lineTo(X(p[i]), Y(p[i + 1])) : g.moveTo(X(p[i]), Y(p[i + 1]));
+    g.closePath();
+    const back = k < 5;                                    // far-side limbs drawn lighter
+    g.fillStyle = k === 5 ? css("--torso") : rgba("--body", back ? 0.45 : 0.9);
+    g.fill();
+  });
+  g.fillStyle = css("--ink"); g.font = "600 13px system-ui";
+  g.fillText(`${f.x.toFixed(1)} m`, 10, 20);
+}
+
+function drawNet(t, f) {
+  const [g, W, H] = sizeCanvas($("net"));
+  g.font = "11px system-ui";
+  if (!B.net || !f.acts) {
+    g.fillStyle = css("--muted");
+    g.fillText("This is a GP program (formulas, no neurons).", 12, 24);
+    g.fillText(`outputs now: Q/W ${f.out[0].toFixed(2)}   O/P ${f.out[1].toFixed(2)}`, 12, 44);
+    g.fillText("Train with --model nn to see neural activations here.", 12, 64);
+    return;
+  }
+  const { L, offs, W: Wt } = B.net;
+  const padL = 46, padR = 56, padT = 14, padB = 26;   // bottom space for the "hidden n" captions
+  // growth animation: new neurons scale in with a pulse over ~1.8 s
+  const gp = B.grow ? Math.min((performance.now() - B.grow.start) / 1800, 1) : 1;
+  const isFresh = (l, i) => B.grow && B.grow.fresh.has(`${l}:${i}`);
+  const births = t.births || null;           // per hidden layer: generation each neuron was added
+  const born = (l, i) => (births && l > 0 && l < L.length - 1 && births[l - 1]) ? (births[l - 1][i] || 0) : 0;
+  const colX = l => padL + l * (W - padL - padR) / (L.length - 1);
+  const rowY = (l, i) => L[l] === 1 ? H / 2 : padT + i * (H - padT - padB) / (L[l] - 1);
+  // connections, brightness = |w * a_source|
+  for (let l = 1; l < L.length; l++) {
+    const n = L[l - 1], m = L[l], o = offs[l - 1], src = f.acts[l - 1];
+    for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) {
+      const s = Wt[o + j * n + i] * src[i];
+      let a = Math.min(Math.abs(s) * 0.6, 0.85);
+      if (isFresh(l - 1, i) || isFresh(l, j)) a *= gp;
+      if (a < 0.04) continue;
+      g.strokeStyle = rgba(s > 0 ? "--pos" : "--neg", a); g.lineWidth = 0.4 + a * 1.8;
+      g.beginPath(); g.moveTo(colX(l - 1), rowY(l - 1, i)); g.lineTo(colX(l), rowY(l, j)); g.stroke();
+    }
+  }
+  // neurons
+  const names = t.features, outs = ["Q/W", "O/P"], thr = (last && last.best) ? last.best.threshold : 0.3;
+  B.nodes = [];
+  for (let l = 0; l < L.length; l++) for (let i = 0; i < L[l]; i++) {
+    const v = f.acts[l][i], x = colX(l), y = rowY(l, i), r0 = l === L.length - 1 ? 9 : 6;
+    const fresh = isFresh(l, i), r = fresh ? r0 * (0.2 + 0.8 * (1 - Math.pow(1 - gp, 3))) : r0;
+    B.nodes.push({ l, i, x, y, r: r0 });
+    if (fresh && gp < 1) {                            // expanding pulse ring
+      g.beginPath(); g.arc(x, y, r0 + 16 * gp, 0, 7);
+      g.strokeStyle = rgba("--grow", 1 - gp); g.lineWidth = 2; g.stroke();
+    }
+    g.beginPath(); g.arc(x, y, r, 0, 7);
+    g.fillStyle = css("--panel"); g.fill();
+    g.fillStyle = rgba(v > 0 ? "--pos" : "--neg", Math.min(Math.abs(v), 1)); g.fill();
+    const grown = born(l, i) > 0 || fresh;
+    g.strokeStyle = grown ? css("--grow") : css("--line"); g.lineWidth = grown ? 2 : 1; g.stroke();
+    if (B.hover && B.hover.l === l && B.hover.i === i) {
+      g.beginPath(); g.arc(x, y, r0 + 3, 0, 7); g.strokeStyle = css("--ink"); g.lineWidth = 1.5; g.stroke();
+    }
+    g.fillStyle = css("--muted");
+    if (l === 0) g.fillText(names[i], 4, y + 4);
+    if (l === L.length - 1) {
+      const key = i === 0 ? (v > thr ? "Q" : v < -thr ? "W" : "–") : (v > thr ? "O" : v < -thr ? "P" : "–");
+      g.fillStyle = css("--ink"); g.fillText(`${outs[i]} ${key}`, x + 14, y + 4);
+    }
+  }
+  g.fillStyle = css("--muted");
+  L.forEach((n, l) => { if (l && l < L.length - 1) g.fillText(`hidden ${l}`, colX(l) - 20, H - 4); });
+}
+
+function brainTick(now) {
+  const t = B.trace;
+  if (t) {
+    const dt = Math.min((now - (B.lastT || now)) / 1000, 0.25);
+    if (B.playing) {
+      if (B.hold > 0) {                               // pause on the last frame, then loop / load next
+        B.hold += dt;
+        if (B.hold > 2) { if (B.pendingId !== B.id) loadBrain(); else { B.frame = 0; B.hold = 0; } }
+      } else {
+        B.acc += dt * parseFloat($("brain-speed").value);
+        while (B.acc >= t.dt && B.hold === 0) {
+          B.acc -= t.dt; B.frame++;
+          if (B.frame >= t.frames.length - 1) { B.frame = t.frames.length - 1; B.hold = 1e-6; }
+        }
+      }
+    }
+    const f = t.frames[B.frame];
+    drawRunner(t, f); drawNet(t, f); if (B.hover) updateTip();
+    document.querySelectorAll(".key").forEach(k => k.classList.toggle("on", f.keys.includes(k.dataset.k)));
+    $("brain-time").textContent = `t = ${(B.frame * t.dt).toFixed(2)} s`;
+    $("brain-scrub").value = B.frame;
+  }
+  B.lastT = now;
+  requestAnimationFrame(brainTick);
+}
+requestAnimationFrame(brainTick);
+
+$("brain-play").onclick = () => { B.playing = !B.playing; $("brain-play").textContent = B.playing ? "Pause" : "Play"; };
+$("brain-scrub").oninput = e => { B.frame = +e.target.value; B.hold = 0; B.acc = 0; };
+$("brain-random").onclick = () => { B.wantKind = "random"; fetch("/api/brain?kind=random", { method: "POST" }); };
+$("brain-best").onclick = () => { B.wantKind = "best"; fetch("/api/brain?kind=best", { method: "POST" }); };
+
+// ---------------------------------------------------------------- neuron tooltips
+function tipHtml(n, t, f) {
+  const L = B.net.L, v = f.acts[n.l][n.i], val = (v >= 0 ? "+" : "") + v.toFixed(2);
+  const thr = (last && last.best) ? last.best.threshold : 0.3;
+  if (n.l === 0) {
+    const name = t.features[n.i], [title, desc] = FEATURE_INFO[name] || [name, ""];
+    return `<b>${name} · ${title}</b>${desc}<div class="v">input now: ${val} (scaled to −1…+1)</div>`;
+  }
+  if (n.l === L.length - 1) {
+    const [hi, lo, what] = n.i === 0 ? ["Q", "W", "thighs and arms"] : ["O", "P", "calves"];
+    const key = v > thr ? hi : v < -thr ? lo : "nothing";
+    return `<b>Output ${n.i + 1} · ${hi}/${lo} keys (${what})</b>Above +${thr} presses ${hi}, below −${thr} presses ${lo}, in between neither.<div class="v">now: ${val} → ${key}</div>`;
+  }
+  // hidden neuron
+  let extra = "";
+  const b = t.births && t.births[n.l - 1] ? t.births[n.l - 1][n.i] || 0 : 0;
+  if (b > 0) extra += `<br>Added in generation ${b}, when learning stalled.`;
+  const o = B.net.offs[n.l], cnt = L[n.l], outs = L[n.l + 1];
+  let wired = false;
+  for (let j = 0; j < outs; j++) if (B.net.W[o + j * cnt + n.i] !== 0) { wired = true; break; }
+  if (!wired) extra += "<br>Its outgoing weights are still zero, so it doesn't affect the runner yet.";
+  return `<b>Hidden layer ${n.l} · neuron ${n.i + 1}</b>Weighted sum of the ${L[n.l - 1]} neurons to its left, squashed by tanh.${extra}<div class="v">activation now: ${val}</div>`;
+}
+
+function updateTip() {
+  const tip = $("net-tip"), t = B.trace;
+  if (!B.hover || !t || !B.net) { tip.hidden = true; return; }
+  const f = t.frames[B.frame];
+  if (!f.acts) { tip.hidden = true; return; }
+  tip.innerHTML = tipHtml(B.hover, t, f); tip.hidden = false;
+  const wrap = $("net").clientWidth, w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = B.hover.x + 14; if (x + w > wrap) x = B.hover.x - w - 14;
+  tip.style.left = Math.max(0, x) + "px";
+  tip.style.top = Math.max(0, Math.min(B.hover.y - 12, $("net").clientHeight - h)) + "px";
+}
+
+$("net").addEventListener("mousemove", e => {
+  const rc = $("net").getBoundingClientRect(), mx = e.clientX - rc.left, my = e.clientY - rc.top;
+  let hit = null, bestD = Infinity;
+  for (const n of B.nodes) {
+    const d = Math.hypot(mx - n.x, my - n.y);
+    const onLabel = n.l === 0 && mx < n.x && Math.abs(my - n.y) < 8;   // input names are hoverable too
+    if ((d < n.r + 6 || onLabel) && d < bestD) { hit = n; bestD = d; }
+  }
+  B.hover = hit; updateTip();
+});
+$("net").addEventListener("mouseleave", () => { B.hover = null; updateTip(); });
+poll();
+</script>
+</body>
+</html>
