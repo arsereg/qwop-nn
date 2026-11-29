@@ -176,6 +176,10 @@ After `--grow-after` generations without a new best (default **150**), or when C
 3. CMA-ES continues from the best network, taking **small steps on the existing weights and large steps on the new ones**, so it explores what the new neurons can add.
 4. Each growth appears as a **green marker** on the chart and is shown live in the brain view. The grown size is kept across Stop/resume.
 
+![Network growth in the brain view](docs/growth.png)
+
+*Right after a growth: the 2 neurons added earlier (bottom of hidden layer 1) have a green outline, and the 2 just added (bottom of hidden layer 2) pulse in. Their output connections are still empty, so the runner behaves exactly as before.*
+
 ### The reward: distance first, then speed
 
 Scores are measured in metres:
