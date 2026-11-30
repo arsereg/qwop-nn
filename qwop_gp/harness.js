@@ -5,7 +5,11 @@
 //   * drive the live, rendered game in real time with a policy (watch mode)
 (function () {
   const DT = 0.04; // the game always steps Box2D with a fixed 0.04 s
-  const SPEED_CAP = 2.0;  // m/s that earns the full speed bonus (a very good QWOP run)
+  const SPEED_CAP = 3.0;  // m/s that earns the full speed bonus (faster than any known QWOP run)
+  // Torso x (Box2D units, metres x 10) of the 100 m line: l.sandPitAt 20000 px / worldScale 20.
+  // The game itself only ends the race when a FOOT lands past the line, so a runner that
+  // knee-shuffles would carry on past 100 m forever. Crossing the line is the finish here.
+  const FINISH_X = 1000;
   const SCREEN_W = 640, WORLD_SCALE = 20; // game constants l.screenWidth / l.worldScale (verified in QWOP.min.js)
   const BODY_NAMES = ["torso", "head", "leftThigh", "rightThigh", "leftCalf", "rightCalf",
     "leftFoot", "rightFoot", "leftArm", "rightArm"];
@@ -172,7 +176,7 @@
       const r2 = v => Math.round(v * 100) / 100;
       const frames = [];
       const maxSteps = Math.min(opts.maxSteps, opts.traceSteps || 1500);
-      let best = -1e9, bestStep = 0, step;
+      let best = -1e9, bestStep = 0, step, crossed = false;
       // Ground line = lowest foot vertex at the start (y grows downward in Box2D).
       let ground = -1e9;
       const polys0 = this.polygons(g);
@@ -196,6 +200,7 @@
         g.__origUpdate.call(g, DT);
         const x = body(g, "torso").getWorldCenter().x;
         if (x > best + 0.05) { best = x; bestStep = step; }
+        if (x >= FINISH_X && !g.fallen) { crossed = true; break; }
         if (g.fallen || g.jumpLanded || g.gameEnded) break;
         if (step - bestStep > opts.stallSteps) break;
       }
@@ -205,7 +210,7 @@
         trace: true, frames, ground, features: FEATURE_NAMES, dt: DT,
         weights: fn.weights || null, layers: fn.layers || null,
         distance: body(g, "torso").getWorldCenter().x / 10, fell: !!g.fallen,
-        finished: !!g.jumpLanded && !g.fallen, steps: step + 1,
+        finished: (crossed || !!g.jumpLanded) && !g.fallen, steps: step + 1,
       };
     },
 
@@ -217,7 +222,7 @@
       try { fn = this.compile(src); } catch (e) { return { fitness: -100, distance: 0, error: String(e) }; }
       this._reset(g);
       const f = new Float64Array(FEATURE_NAMES.length);
-      let best = -1e9, bestStep = 0, step = 0, keyChanges = 0, prevKeys = 0;
+      let best = -1e9, bestStep = 0, step = 0, keyChanges = 0, prevKeys = 0, crossed = false;
       const x0 = body(g, "torso").getWorldCenter().x;
       for (step = 0; step < maxSteps; step++) {
         const time = step * DT;
@@ -232,6 +237,7 @@
         g.__origUpdate.call(g, DT);
         const x = body(g, "torso").getWorldCenter().x;
         if (x > best + 0.05) { best = x; bestStep = step; }
+        if (x >= FINISH_X && !g.fallen) { crossed = true; break; }
         if (g.fallen || g.jumpLanded || g.gameEnded) break;
         if (step - bestStep > stall) break;
       }
@@ -240,23 +246,23 @@
       const distance = xEnd / 10;            // same as the game's "metres"
       const bestDist = best / 10;
       const time = (step + 1) * DT;
-      const finished = !!g.jumpLanded && !g.fallen;
+      const finished = (crossed || !!g.jumpLanded) && !g.fallen;
       const fell = !!g.fallen;
-      // Fitness (in metres): distance first, speed second ("far > quick").
-      //  1. distance actually reached, -1 m for crashing
-      //  2. + speed bonus: average speed until the furthest point was reached, scaled to at
-      //     most `speedWeight` metres (default 0.5). It can only decide between runners that
-      //     got within half a metre of each other, so it never beats real distance.
+      // Fitness (in metres). The race is 100 m: the goal is to finish it, then to finish fast.
+      //  1. distance actually reached (at most 100 m), -1 m for crashing
+      //  2. + speed bonus: average speed until the furthest point was reached, worth up to
+      //     `speedWeight` metres (default 10) at SPEED_CAP m/s, so a faster runner can beat
+      //     one that got a little further by crawling
       //  3. finishing the 100 m always beats not finishing (110+), and among finishers the
       //     faster time wins: 110 + 1000 / seconds (50 s -> 130, 100 s -> 120).
       const reachTime = Math.max((bestStep + 1) * DT, 1);
       const avgSpeed = Math.max(bestDist, 0) / reachTime;              // m/s
-      const speedBonus = (opts.speedWeight ?? 0.5) * Math.min(avgSpeed, SPEED_CAP) / SPEED_CAP;
+      const speedBonus = (opts.speedWeight ?? 10) * Math.min(avgSpeed, SPEED_CAP) / SPEED_CAP;
       let fitness = Math.max(distance, 0.8 * bestDist) + speedBonus;
       if (fell) fitness -= 1.0;
       if (finished) fitness = 110 + 1000 / Math.max(time, 1);
       return {
-        fitness, distance: g.score !== undefined && finished ? g.score : distance,
+        fitness, distance: finished ? Math.min(distance, 100) : distance,
         bestDist, time, fell, finished, steps: step + 1, keyChanges,
         avgSpeed: finished ? 100 / time : avgSpeed, speedBonus: finished ? 0 : speedBonus,
       };
@@ -299,7 +305,10 @@
           step++;
         }
         orig.call(g, dt);
-        self.liveState = { step, done: !!g.gameEnded, score: g.score, fell: !!g.fallen };
+        const crossed = !g.fallen && body(g, "torso").getWorldCenter().x >= FINISH_X;
+        if (crossed && !g.gameEnded) { self.applyAction(g, 0, 0, thr); g.gameEnded = true; }
+        self.liveState = { step, done: !!g.gameEnded, score: crossed ? 100 : g.score,
+                           fell: !!g.fallen, finished: crossed || (!!g.jumpLanded && !g.fallen) };
       };
       return true;
     },

@@ -45,8 +45,8 @@ def main() -> None:
     ap.add_argument("--grow-by", type=int, default=2, help="NN: neurons added per growth step")
     ap.add_argument("--max-hidden", type=int, default=64, help="NN: maximum neurons per hidden layer")
     ap.add_argument("--max-seconds", type=float, default=100, help="game-time limit per attempt")
-    ap.add_argument("--speed-weight", type=float, default=0.5,
-                    help="max bonus for speed, in metres of distance (0 = distance only)")
+    ap.add_argument("--speed-weight", type=float, default=10,
+                    help="bonus for speed, in metres of distance at 3 m/s (0 = distance only)")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--no-browser", action="store_true", help="don't auto-open the dashboard")

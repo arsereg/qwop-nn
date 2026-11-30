@@ -7,6 +7,7 @@ episodes.
 """
 from __future__ import annotations
 
+import os
 import time
 import urllib.parse
 from pathlib import Path
@@ -54,7 +55,11 @@ def _handle_route(route: Route) -> None:
             return
         body = resp.body()
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(body)
+        # Atomic write: many workers fetch the game at once on a cold cache, and a
+        # reader must never see a half-written file.
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+        tmp.write_bytes(body)
+        os.replace(tmp, path)
     if path.name == "QWOP.min.js":
         text = body.decode("utf-8")
         if READY_NEEDLE not in text:
@@ -68,6 +73,16 @@ class QWOPGame:
     """One browser + one page running the real game."""
 
     def __init__(self, headless: bool = True, fast: bool = True):
+        self._pw = self.browser = self.context = None
+        try:
+            self._start(headless, fast)
+        except BaseException:
+            # Stop Playwright if startup fails partway; otherwise the next attempt in
+            # this process fails with "using Playwright Sync API inside the asyncio loop".
+            self.close()
+            raise
+
+    def _start(self, headless: bool, fast: bool) -> None:
         self._pw = sync_playwright().start()
         args = ["--mute-audio", "--autoplay-policy=no-user-gesture-required"]
         if headless:
@@ -93,11 +108,14 @@ class QWOPGame:
         return self.page.evaluate("QH.liveState")
 
     def close(self) -> None:
-        for fn in (self.context.close, self.browser.close, self._pw.stop):
+        for obj, name in ((self.context, "close"), (self.browser, "close"), (self._pw, "stop")):
+            if obj is None:
+                continue
             try:
-                fn()
+                getattr(obj, name)()
             except Exception:
                 pass
+        self._pw = self.browser = self.context = None
 
 
 if __name__ == "__main__":  # quick smoke test: random-ish programs, timing

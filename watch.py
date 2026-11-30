@@ -47,7 +47,8 @@ def main() -> None:
                 s = game.live_state()
                 if s.get("done") or s.get("step", 0) * 0.04 > 120:
                     break
-            print(f"attempt {n}: {s.get('score')} m ({'fell' if s.get('fell') else 'ok'}) "
+            outcome = "finished" if s.get("finished") else "fell" if s.get("fell") else "ok"
+            print(f"attempt {n}: {s.get('score')} m ({outcome}) "
                   f"after {time.time() - t0:.1f}s")
             time.sleep(2.5)
     except Exception as e:  # window closed by the user

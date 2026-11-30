@@ -24,7 +24,7 @@ with warnings.catch_warnings():  # cma warns when matplotlib is missing; we don'
     import cma
 
 from . import gp
-from .evolve import TrainState, maybe_trace, run_pool
+from .evolve import REWARD_CHANGED_NOTE, REWARD_VERSION, TrainState, maybe_trace, run_pool
 from .pool import EvalPool
 
 # Fixed input scaling so every sensor lands roughly in [-1, 1] (inputs go through tanh).
@@ -100,7 +100,7 @@ class NNConfig:
     max_steps: int = 2500
     stall_steps: int = 250
     threshold: float = 0.3
-    speed_weight: float = 0.5     # max speed bonus, in metres of distance (far > quick)
+    speed_weight: float = 10.0    # speed bonus, in metres of distance at 3 m/s
     grow_after: int = 150         # plateau length (gens) that triggers adding neurons; 0 = never
     grow_by: int = 2              # neurons added per growth step
     max_hidden: int = 64          # no hidden layer grows beyond this
@@ -223,7 +223,7 @@ class NeuroTrainer:
             "events": self.state.events,
             "best_params": None if self.best_params is None else self.best_params.tolist(),
             "history": self.state.history, "best": self.state.best,
-            "evaluations": self.state.evaluations,
+            "evaluations": self.state.evaluations, "reward_version": REWARD_VERSION,
         }
         tmp = self.ckpt_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data))
@@ -265,7 +265,16 @@ class NeuroTrainer:
         if self.best_params is not None and len(self.best_params) != self.n:
             self.best_params = None  # stale (older format); a new best will replace it
         pkl = self.dir / "cma.pkl"
-        if pkl.exists():
+        if data.get("reward_version", 1) != REWARD_VERSION:
+            # Old scores aren't comparable with the new reward. Keep the weights as the
+            # starting point, but re-earn the best and start CMA-ES fresh around them.
+            self.state.say(REWARD_CHANGED_NOTE)
+            with self.state.lock:
+                self.state.best = None
+            self.stale = 0
+            self.popsize = self.cfg.popsize  # fresh search: --popsize applies again
+            self.new_es(self.best_params)
+        elif pkl.exists():
             self.es = pickle.loads(pkl.read_bytes())
         else:
             self.new_es(self.best_params)
