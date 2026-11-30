@@ -29,7 +29,7 @@ class Config:
     max_steps: int = 2500         # 100 s of game time
     stall_steps: int = 250        # end episode after 10 s without forward progress
     threshold: float = 0.3
-    speed_weight: float = 0.5     # max speed bonus, in metres of distance (far > quick)
+    speed_weight: float = 10.0    # speed bonus, in metres of distance at 3 m/s
     parsimony: float = 0.002      # fitness penalty per node
     seed: int | None = None
 
@@ -78,6 +78,14 @@ class TrainState:
                 "brain_label": self.brain["label"] if self.brain else None,
                 "brain_kind": self.brain.get("kind") if self.brain else None,
             }
+
+
+# Bump when the reward changes so resumed runs drop scores that are no longer comparable.
+#   1: game's own finish (a foot landing past 100 m), speed bonus capped at 0.5 m
+#   2: crossing the 100 m line is the finish, speed bonus up to 10 m
+REWARD_VERSION = 2
+REWARD_CHANGED_NOTE = ("note: the reward changed since this run was saved (100 m finish line, "
+                       "bigger speed bonus); keeping the population but re-scoring the best")
 
 
 def run_pool(state: TrainState, pool: EvalPool, srcs: list[str], opts: dict) -> list[dict]:
@@ -156,7 +164,7 @@ class Trainer:
             "islands": [[{"A": i["A"], "B": i["B"]} for i in isl] for isl in self.islands],
             "island_best": self.island_best, "island_stale": self.island_stale,
             "history": self.state.history, "best": self.state.best,
-            "evaluations": self.state.evaluations,
+            "evaluations": self.state.evaluations, "reward_version": REWARD_VERSION,
         }
         tmp = self.ckpt_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data))
@@ -182,6 +190,12 @@ class Trainer:
             self.state.best = data.get("best")
             self.state.evaluations = data.get("evaluations", 0)
             self.state.generation = self.gen
+        if data.get("reward_version", 1) != REWARD_VERSION:
+            # Old scores aren't comparable with the new reward: re-earn them.
+            self.state.say(REWARD_CHANGED_NOTE)
+            self.state.best = None
+            self.island_best = [-1e9] * len(self.islands)
+            self.island_stale = [0] * len(self.islands)
         # adapt to a changed island count / size
         while len(self.islands) < self.cfg.islands:
             self.islands.append([gp.new_individual(self.rng) for _ in range(self.cfg.island_pop)])

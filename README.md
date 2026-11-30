@@ -19,7 +19,7 @@
   - **Neural network** has its weights trained by **CMA-ES** (neuroevolution).
 - **Parallel and fast.** One browser per CPU core, each simulating about **1,600× faster than real time**.
 - **Runs until you stop it.** Press **Stop training** on the dashboard (or Ctrl+C) and it saves a checkpoint. Run the same command again to resume.
-- **Rewards distance first, then speed.** Runners that get further always win; among equally far runners, the faster one wins.
+- **Rewards finishing the 100 m, then speed.** Crossing the line always wins, finishers are ranked by time, and speed counts heavily before that.
 - **Grows its own brain.** When learning stalls, neurons are added to the network without changing how it currently plays (*Dynamic Node Creation*).
 - **Live brain view.** Watch a runner and every neuron of its network fire, step by step. Hover any neuron to see what it measures.
 - **Repeatable.** The same program always gets the same score.
@@ -56,9 +56,9 @@ python watch.py --model nn
 | Goal | Command |
 |---|---|
 | Neural network, defaults (speed reward + growth) | `python train.py --model nn` |
-| Same, with every setting written out | `python train.py --model nn --speed-weight 0.5 --grow-after 150 --grow-by 2 --max-hidden 64` |
+| Same, with every setting written out | `python train.py --model nn --speed-weight 10 --grow-after 150 --grow-by 2 --max-hidden 64` |
 | Start with a small network and let it grow as needed | `python train.py --model nn --hidden 8,8 --grow-after 100 --run nn-small` |
-| Reward speed more strongly | `python train.py --model nn --speed-weight 2` |
+| Reward speed even more strongly | `python train.py --model nn --speed-weight 20` |
 | Distance only, no speed bonus | `python train.py --model nn --speed-weight 0` |
 | Fixed-size network (no growth) | `python train.py --model nn --grow-after 0` |
 | Genetic programming (formulas) | `python train.py` |
@@ -180,19 +180,21 @@ After `--grow-after` generations without a new best (default **150**), or when C
 
 *Right after a growth: the 2 neurons added earlier (bottom of hidden layer 1) have a green outline, and the 2 just added (bottom of hidden layer 2) pulse in. Their output connections are still empty, so the runner behaves exactly as before.*
 
-### The reward: distance first, then speed
+### The reward: finish the 100 m, as fast as possible
 
 Scores are measured in metres:
 
 | Situation | Score |
 |---|---|
-| Didn't finish | distance reached **+ speed bonus** (max `--speed-weight`, default **0.5 m**) |
+| Didn't finish | distance reached **+ speed bonus** (up to `--speed-weight`, default **10 m**) |
 | Fell over | as above, **−1 m** |
 | Finished the 100 m | **110 + 1000 / seconds** (50 s → 130, 100 s → 120) |
 
-- The **speed bonus** is based on the average speed up to the furthest point reached. **2 m/s** (a very good QWOP pace) earns the full bonus. Because it is capped at 0.5 m, speed only decides between runners who got within half a metre of each other, so **far always beats quick**.
+- **The race ends at 100 m.** The torso crossing the 100 m line counts as the finish. The game itself only registers a finish when a *foot* lands past the line, so a knee-shuffling runner would otherwise carry on past 100 m and never finish.
+- The **speed bonus** is based on the average speed up to the furthest point reached, scaled so that **3 m/s** earns the full bonus (10 m by default, about 3.3 m per m/s). A noticeably faster runner can therefore beat one that crawled a few metres further.
 - **Finishing always beats not finishing**, and among finishers the **fastest time wins**.
-- An attempt ends when the runner falls, finishes, makes no progress for 10 s, or hits the time limit (`--max-seconds`, default 100).
+- An attempt ends when the runner falls, finishes, makes no progress for 10 s, or hits the time limit (`--max-seconds`, default 100). With the 100 s limit, a runner must average **over 1 m/s** to finish.
+- Runs saved under an older reward are resumed with their population or network kept, but their best score is re-earned under the current reward.
 
 ---
 
@@ -207,7 +209,7 @@ Scores are measured in metres:
 | `--fresh` | off | start over (the previous run folder is moved aside with a timestamp) |
 | `--workers N` | CPU cores − 2 | parallel headless browsers |
 | `--max-seconds S` | `100` | game-time limit per attempt |
-| `--speed-weight M` | `0.5` | maximum speed bonus in metres of distance (`0` = distance only) |
+| `--speed-weight M` | `10` | speed bonus in metres of distance, earned in full at 3 m/s (`0` = distance only) |
 | `--port P` | `8765` | dashboard port (the next free port is used if it's busy) |
 | `--seed N` | random | random seed |
 | `--no-browser` | off | don't open the dashboard automatically |
